@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lo que una foto esconde: metadatos y un fichero oculto, explicado paso a paso — Carlos Eduardo Noboa Guerrero</title>
+<meta name="description" content="Caso práctico de análisis forense de archivos: identificación por firma, hash SHA-256, extracción de metadatos EXIF/XMP y localización y extracción de un fichero oculto por esteganografía de anexado.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#12181D;
+    --paper:#E7E8E2;
+    --paper-2:#DBDCD4;
+    --panel:#F3F3EF;
+    --surface-dark:#12181D;
+    --surface-dark-2:#1B232B;
+    --accent-amber:#B9800E;
+    --accent-teal:#1E7F72;
+    --accent-red:#9C3B2E;
+    --muted:#5B6570;
+    --rule:#c7c9c0;
+    --display: 'Barlow Semi Condensed', sans-serif;
+    --mono: 'IBM Plex Mono', monospace;
+    --body: 'Inter', sans-serif;
+    --maxw: 960px;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--body);
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;}
+  ::selection{background:var(--accent-amber);color:#fff;}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 28px;}
+
+  /* top bar */
+  .topbar{
+    position:sticky;top:0;z-index:50;
+    background:var(--surface-dark);border-bottom:2px solid var(--ink);
+  }
+  .topbar .wrap{display:flex;align-items:center;justify-content:space-between;padding:14px 28px;}
+  .topbar a.back{
+    font-family:var(--mono);font-size:.76rem;letter-spacing:.04em;
+    color:#EDEEEA;text-decoration:none;display:inline-flex;align-items:center;gap:8px;
+    border:1.5px solid #3A444C;border-radius:999px;padding:6px 14px;
+    transition:border-color .15s ease, color .15s ease, background .15s ease;
+  }
+  .topbar a.back:hover{border-color:var(--accent-amber);color:var(--accent-amber);background:rgba(185,128,14,.1);}
+  .topbar .label{font-family:var(--mono);font-size:.72rem;color:#8A9299;letter-spacing:.06em;}
+
+  /* hero */
+  header.cover{background:var(--surface-dark);color:#EDEEEA;border-bottom:2px solid var(--ink);position:relative;overflow:hidden;}
+  header.cover::before{
+    content:"";position:absolute;inset:0;
+    background-image:repeating-linear-gradient(180deg,rgba(255,255,255,.035) 0px,rgba(255,255,255,.035) 1px,transparent 1px,transparent 26px);
+    pointer-events:none;
+  }
+  .cover-inner{padding:56px 0 48px;position:relative;}
+  .case-id{font-family:var(--mono);font-size:.76rem;color:var(--accent-amber);letter-spacing:.1em;margin:0 0 18px;}
+  h1.name{
+    font-family:var(--display);font-weight:800;font-size:clamp(2rem,5.4vw,3.1rem);
+    line-height:1.04;margin:0 0 20px;letter-spacing:.01em;
+  }
+  p.lede{font-size:1.12rem;color:#C9CDC7;max-width:700px;margin:0 0 28px;}
+  .stat-row{display:flex;flex-wrap:wrap;gap:28px;}
+  .stat{font-family:var(--mono);}
+  .stat .n{font-family:var(--display);font-weight:800;font-size:1.8rem;color:#fff;display:block;line-height:1;}
+  .stat .l{font-size:.72rem;color:#9BA3AB;text-transform:uppercase;letter-spacing:.06em;}
+
+  /* generic sections */
+  section{padding:56px 0;border-bottom:1px solid var(--rule);}
+  .eyebrow{font-family:var(--mono);font-size:.74rem;letter-spacing:.09em;text-transform:uppercase;margin:0 0 10px;}
+  h2.section-title{
+    font-family:var(--display);font-weight:700;text-transform:uppercase;
+    font-size:clamp(1.4rem,3vw,1.9rem);margin:0 0 20px;letter-spacing:.01em;
+  }
+  .prose{max-width:720px;font-size:1.03rem;color:#242B31;}
+  .prose p{margin:0 0 16px;}
+  .prose p:last-child{margin-bottom:0;}
+
+  figure{margin:26px 0 0;}
+  figure img{width:100%;display:block;border-radius:3px;border:1px solid var(--ink);background:#fff;}
+  figcaption{
+    font-family:var(--mono);font-size:.78rem;color:var(--muted);
+    margin-top:10px;line-height:1.5;
+  }
+
+  /* step blocks */
+  .step{border-left:4px solid var(--rule);padding-left:26px;}
+  .step.c-teal{border-left-color:var(--accent-teal);}
+  .step.c-amber{border-left-color:var(--accent-amber);}
+  .step.c-red{border-left-color:var(--accent-red);}
+  .step .eyebrow.c-teal{color:var(--accent-teal);}
+  .step .eyebrow.c-amber{color:var(--accent-amber);}
+  .step .eyebrow.c-red{color:var(--accent-red);}
+
+  .callout{
+    background:var(--panel);border:1px solid var(--rule);border-radius:3px;
+    padding:18px 20px;margin-top:22px;max-width:720px;
+  }
+  .callout .ctitle{
+    font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--muted);margin:0 0 8px;
+  }
+  .callout p{margin:0;font-size:.98rem;}
+  .callout.biz{border-left:3px solid var(--accent-teal);}
+  .callout.risk{border-left:3px solid var(--accent-red);}
+
+  /* platform panel */
+  .platform-panel{
+    background:var(--surface-dark);color:#EDEEEA;border-radius:4px;padding:30px 30px 26px;
+  }
+  .platform-panel p{color:#C9CDC7;}
+
+  /* data tables */
+  .table-wrap{margin-top:20px;overflow-x:auto;max-width:100%;}
+  table.data-table{
+    border-collapse:collapse;width:100%;min-width:560px;font-size:.9rem;background:var(--panel);
+  }
+  table.data-table caption{
+    font-family:var(--mono);font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--muted);text-align:left;margin-bottom:8px;caption-side:top;
+  }
+  table.data-table th{
+    font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;
+    background:var(--surface-dark);color:#EDEEEA;text-align:left;padding:10px 12px;
+  }
+  table.data-table td{padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top;}
+  table.data-table tr:last-child td{border-bottom:none;}
+  table.data-table tr.total td{font-weight:700;border-top:2px solid var(--ink);background:var(--paper-2);}
+  .tag{
+    display:inline-block;font-family:var(--mono);font-size:.68rem;letter-spacing:.03em;text-transform:uppercase;
+    padding:2px 8px;border-radius:999px;border:1.5px solid currentColor;
+  }
+  .tag.muy-alta{color:var(--accent-red);}
+  .tag.alta{color:var(--accent-amber);}
+  .tag.media{color:var(--accent-teal);}
+  .tag.bajo{color:var(--muted);}
+  .tag.medio{color:var(--accent-amber);}
+  .tag.ok{color:var(--accent-teal);}
+  .tag.mal{color:var(--accent-red);}
+  pre.cmd{background:var(--surface-dark);color:#DCE3DE;font-family:var(--mono);font-size:.8rem;line-height:1.55;padding:16px 18px;border-radius:3px;overflow-x:auto;margin:20px 0 0;max-width:100%;}
+  pre.cmd .c{color:#7E8A93;}
+  td code,.prose code{font-family:var(--mono);font-size:.86em;background:var(--paper-2);padding:1px 5px;border-radius:2px;}
+  td.hash{font-family:var(--mono);font-size:.74rem;word-break:break-all;}
+
+  /* closing */
+  .closing{background:var(--paper-2);}
+  .score-line{
+    font-family:var(--mono);font-size:.86rem;color:var(--muted);
+    margin-top:22px;padding-top:18px;border-top:1px dashed var(--rule);
+  }
+
+  .cta-row{margin-top:34px;display:flex;flex-wrap:wrap;align-items:center;gap:18px;}
+  .cta-primary{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--ink);color:#fff;text-decoration:none;
+    font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.02em;
+    font-size:1rem;padding:14px 26px;border-radius:3px;border:1.5px solid var(--ink);
+    transition:background .15s ease, color .15s ease;
+  }
+  .cta-primary:hover{background:transparent;color:var(--ink);}
+
+  footer{background:var(--surface-dark);color:#8A9299;padding:30px 0;}
+  footer p{font-family:var(--mono);font-size:.74rem;margin:0;line-height:1.6;}
+
+  @media (max-width:640px){
+    .step{padding-left:18px;}
+    .stat-row{gap:20px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <a class="back" href="https://cenoboa0.github.io/cenoboaCV.github.io/index.html">&larr; Volver al inicio</a>
+    <span class="label">CASO PRÁCTICO — FORENSE DE ARCHIVOS</span>
+  </div>
+</div>
+
+<header class="cover">
+  <div class="wrap cover-inner">
+    <p class="case-id">CASO 11 — FORENSE / ESTEGANOGRAFÍA</p>
+    <h1 class="name">Una foto sin extensión, un autor que no cuadra y una segunda imagen escondida dentro</h1>
+    <p class="lede">Análisis forense de un único archivo llamado «Actividad1». Sin abrirlo a ciegas, se identificó qué era por su firma, se fijó su huella SHA-256, se leyeron sus metadatos para saber quién y con qué lo creó y se descubrió y extrajo, byte a byte, una segunda imagen oculta en su interior.</p>
+    <div class="stat-row">
+      <div class="stat"><span class="n">2,3 MB</span><span class="l">Tamaño de la evidencia</span></div>
+      <div class="stat"><span class="n">0x33413</span><span class="l">Posición del fichero oculto</span></div>
+      <div class="stat"><span class="n">100%</span><span class="l">Recuperado y verificado con SHA-256</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <section id="preservacion">
+    <div class="wrap">
+      <p class="eyebrow" style="color:var(--accent-amber);">Antes de tocar nada</p>
+      <h2 class="section-title">Copiar, bloquear y tomar la huella de la evidencia</h2>
+      <div class="platform-panel">
+        <p style="margin:0 0 14px;">El análisis se hizo en un MacBook Air (Apple M4) con herramientas de línea de comandos: <strong>file</strong>, <strong>xxd</strong>, <strong>shasum</strong> y <strong>dd</strong>, del propio sistema, y <strong>ExifTool</strong> y <strong>binwalk</strong>, instaladas con Homebrew.</p>
+        <p style="margin:0;">El archivo original estaba en una carpeta sincronizada con iCloud. Antes de nada se copió a una carpeta local, se bloqueó en solo lectura (permisos 444) y se calculó su hash SHA-256. Todo el trabajo se hizo sobre una segunda copia, de modo que la evidencia de referencia nunca se tocó.</p>
+      </div>
+      <figure>
+        <img src="lab11-assets/01-preservacion-hash.jpg" alt="Terminal de macOS copiando la evidencia a una carpeta local, aplicando permisos de solo lectura y calculando el hash SHA-256 del original y de la copia">
+        <figcaption>Copia en solo lectura y hash de referencia: el SHA-256 de la copia y el del original en iCloud son idénticos (14:29:53 CET).</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="tipo">
+    <div class="wrap">
+      <div class="step c-teal">
+        <p class="eyebrow c-teal">Pregunta 1 — ¿Qué es este archivo?</p>
+        <h2 class="section-title">El nombre no dice nada; los primeros bytes lo dicen todo</h2>
+        <div class="prose">
+          <p>«Actividad1» no tiene extensión, así que su tipo se dedujo de su <em>firma</em> o <em>magic number</em>: los bytes con los que empieza todo fichero de un formato concreto. Empieza por <code>FF D8 FF E0</code> seguido de la cadena <code>JFIF</code>, y poco después aparece <code>Exif</code>: es una <strong>imagen JPEG (JFIF 1.01) de 883 × 935 píxeles con metadatos EXIF</strong>.</p>
+          <p>Había un detalle que no encajaba: 2.320.946 bytes es demasiado para una foto JPEG de ese tamaño. Fue la primera pista de que había algo más dentro.</p>
+        </div>
+        <figure>
+          <img src="lab11-assets/02-tipo-archivo.jpg" alt="Salida de file y xxd mostrando que Actividad1 es una imagen JPEG JFIF con cabecera EXIF">
+          <figcaption>file y el volcado hexadecimal: firma <code>FFD8 FFE0</code>, cabecera JFIF y bloque EXIF big-endian (MM).</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="hash">
+    <div class="wrap">
+      <div class="step c-amber">
+        <p class="eyebrow c-amber">Pregunta 2 — La huella de la evidencia</p>
+        <h2 class="section-title">Un hash que cambia si se altera un solo bit</h2>
+        <div class="prose">
+          <p>El hash SHA-256 funciona como la firma de la evidencia: cualquier cambio, por pequeño que sea, produce un valor completamente distinto. Se usó SHA-256 y no MD5 ni SHA-1, que ya no se consideran fiables. Al terminar el análisis se volvió a calcular y coincidió con el inicial.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <caption>Hash de la evidencia</caption>
+            <thead><tr><th>Archivo</th><th>Tamaño</th><th>SHA-256</th></tr></thead>
+            <tbody>
+              <tr><td>Actividad1</td><td>2.320.946 B</td><td class="hash">8075f40e3ed4a92e83a7efa7469e4591e541245ab353b4c7e309367361c0867c</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="metadatos">
+    <div class="wrap">
+      <div class="step c-red">
+        <p class="eyebrow c-red">Pregunta 3 — ¿Quién la hizo y con qué?</p>
+        <h2 class="section-title">Los metadatos dicen un autor y una cámara, pero no siempre dicen la verdad</h2>
+        <div class="prose">
+          <p>Con ExifTool se leyeron los bloques EXIF y XMP. Según ellos, el autor es <strong>Pedro Juan López Hidalgo</strong> y la foto se tomó con una cámara <strong>Sony DSC-H300</strong> el 27 de febrero de 2010. No contiene coordenadas GPS.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <caption>Metadatos extraídos</caption>
+            <thead><tr><th>Dato</th><th>Valor</th><th>Campo y bloque</th></tr></thead>
+            <tbody>
+              <tr><td>Autor</td><td>Pedro Juan López Hidalgo</td><td>Artist y XP Author [IFD0], Creator [XMP-dc]</td></tr>
+              <tr><td>Fabricante / modelo</td><td>Sony DSC-H300</td><td>Make y Model [IFD0]</td></tr>
+              <tr><td>Número de serie</td><td>894180412890</td><td>CameraSerialNumber [XMP-microsoft]</td></tr>
+              <tr><td>Fecha de captura</td><td>27/02/2010 18:34:37</td><td>DateTimeOriginal [ExifIFD]</td></tr>
+              <tr><td>Título / palabra clave</td><td>Chica / Madrid</td><td>Title, XP Keywords</td></tr>
+              <tr><td>GPS</td><td>No contiene</td><td>&mdash;</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <img src="lab11-assets/03-metadatos-exiftool.jpg" alt="Salida de ExifTool mostrando el autor Pedro Juan López Hidalgo, la cámara Sony DSC-H300, el número de serie y la fecha de captura">
+          <figcaption>ExifTool con <code>-G1</code>: el autor aparece en tres campos de dos bloques distintos (EXIF IFD0 y XMP Dublin Core).</figcaption>
+        </figure>
+        <div class="callout risk">
+          <p class="ctitle">Por qué no hay que creérselo sin más</p>
+          <p>Los campos XP Author y XP Keywords los escribe el explorador de Windows, y ExifTool avisó de un espacio de nombres de Microsoft mal formado: alguien editó los metadatos a mano. Además, el rostro de la foto procede de thispersondoesnotexist.com, que genera caras sintéticas, así que no pudo tomarse con una cámara en 2010. Los metadatos cuentan lo que alguien escribió en ellos; hay que contrastarlos con otras evidencias.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="oculto">
+    <div class="wrap">
+      <div class="step c-teal">
+        <p class="eyebrow c-teal">Pregunta 4 — El fichero escondido</p>
+        <h2 class="section-title">Una segunda imagen pegada justo después del final de la primera</h2>
+        <div class="prose">
+          <p>Un visor de JPEG lee la imagen desde el marcador de inicio <code>FF D8</code> hasta el de fin <code>FF D9</code> e ignora todo lo que venga después. Si se pega otro fichero a continuación, la foto se sigue viendo igual y nadie nota nada. Esta técnica de esteganografía por anexado se detecta buscando firmas de otros formatos más allá del final del JPEG.</p>
+          <p>binwalk encontró un JPEG de 209.939 bytes al principio y <strong>una imagen PNG de 2.111.007 bytes justo detrás</strong>, en la posición 209.939 (0x33413). Ambos tamaños suman exactamente el del archivo: no queda ni un byte sin explicar. Una búsqueda independiente con Python y el volcado hexadecimal lo confirmaron: tras el <code>FF D9</code> aparece la firma PNG <code>89 50 4E 47</code>.</p>
+        </div>
+        <figure>
+          <img src="lab11-assets/04-binwalk-hex.jpg" alt="Salida de binwalk mostrando un JPEG en el desplazamiento 0 y un PNG en el 209939, y volcado hexadecimal del límite entre ambos">
+          <figcaption>binwalk localiza el PNG en 0x33413; el volcado muestra el fin del JPEG (<code>FFD9</code>) seguido de la firma PNG y su cabecera IHDR (914 × 928 píxeles).</figcaption>
+        </figure>
+<pre class="cmd"><span class="c"># Tallado (carving): copiar desde el byte 209939 hasta el final</span>
+dd if=Actividad1 of=oculto.png bs=1 skip=209939
+file oculto.png                      <span class="c"># PNG image data, 914 x 928</span>
+xxd oculto.png | tail -n 2           <span class="c"># termina en IEND AE 42 60 82</span>
+shasum -a 256 oculto.png</pre>
+        <figure>
+          <img src="lab11-assets/05-extraccion-dd.jpg" alt="Terminal con la extracción mediante dd, la identificación del PNG, la firma inicial, el bloque IEND final y el hash SHA-256 del fichero extraído">
+          <figcaption>Extracción con dd: 2.111.007 bytes copiados. El fichero empieza por la firma PNG y termina con el bloque IEND, señal de que está completo.</figcaption>
+        </figure>
+        <figure style="max-width:420px;">
+          <img src="lab11-assets/06-png-recuperado.jpg" alt="Retrato sintético de un hombre mayor, imagen PNG recuperada del interior del archivo">
+          <figcaption>La imagen oculta recuperada: otro rostro sintético generado por thispersondoesnotexist.com.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="verificacion">
+    <div class="wrap">
+      <div class="step c-amber">
+        <p class="eyebrow c-amber">Pregunta 5 — Demostrar que está entero</p>
+        <h2 class="section-title">El hash del fichero extraído y la evidencia intacta</h2>
+        <div class="prose">
+          <p>Un error de un solo byte al elegir dónde cortar daría un hash distinto, así que el SHA-256 del PNG extraído permite a cualquiera comprobar que se recuperó completo. Un nuevo análisis con binwalk no encontró nada más dentro del PNG, y el hash de la evidencia original seguía siendo el mismo que al principio.</p>
+        </div>
+        <figure>
+          <img src="lab11-assets/07-verificacion-final.jpg" alt="Terminal con binwalk sobre oculto.png sin ficheros adicionales y el hash de la evidencia original coincidiendo con el registrado al inicio">
+          <figcaption>Verificación final: el PNG no esconde nada más y la evidencia original conserva su hash.</figcaption>
+        </figure>
+        <div class="table-wrap">
+          <table class="data-table">
+            <caption>Resumen de evidencias</caption>
+            <thead><tr><th>Evidencia</th><th>Tipo</th><th>Tamaño</th><th>Posición</th><th>SHA-256</th></tr></thead>
+            <tbody>
+              <tr><td>Actividad1</td><td>JPEG 883×935</td><td>2.320.946 B</td><td>&mdash;</td><td class="hash">8075f40e3ed4a92e83a7efa7469e4591e541245ab353b4c7e309367361c0867c</td></tr>
+              <tr><td>oculto.png</td><td>PNG 914×928</td><td>2.111.007 B</td><td>209.939 (0x33413)</td><td class="hash">4fec65bc5eefb3c7f1258fbcff214b34670c9fe013b7b26ebe91e6db84626eef</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout biz">
+          <p class="ctitle">Para qué sirve esto en una empresa</p>
+          <p>Un archivo aparentemente inofensivo, como una foto adjunta a un correo, puede transportar otro fichero sin que nadie lo vea al abrirlo. Es una vía clásica para sacar información de una organización o para introducir contenido malicioso. Revisar firmas, tamaños y metadatos es una forma rápida de detectarlo.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing" id="resumen">
+    <div class="wrap">
+      <p class="eyebrow" style="color:var(--accent-red);">En resumen</p>
+      <h2 class="section-title">Cinco preguntas, cinco respuestas verificables</h2>
+      <div class="prose">
+        <p>El archivo era una imagen JPEG con metadatos que atribuyen la foto a un autor y una cámara concretos, pero esos metadatos fueron editados y la imagen es sintética. En su interior viajaba una segunda imagen PNG anexada tras el final del JPEG, que se localizó, se extrajo byte a byte y se verificó con su hash. Todo el proceso se hizo sobre copias, y la evidencia original terminó exactamente igual que como empezó.</p>
+      </div>
+      <p class="score-line">1 evidencia preservada en solo lectura &middot; 7 metadatos extraídos y contrastados &middot; 1 fichero oculto recuperado íntegro &middot; integridad SHA-256 verificada</p>
+      <div class="cta-row">
+        <a class="cta-primary" href="https://cenoboa0.github.io/cenoboaCV.github.io/index.html">&larr; Volver al inicio</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Elaborado por Carlos E. Noboa Guerrero &mdash; Máster en Ciberseguridad, VIU. Asignatura: Respuesta a Incidentes y Análisis Forense, Actividad 1.</p>
+  </div>
+</footer>
+
+</body>
+</html>
