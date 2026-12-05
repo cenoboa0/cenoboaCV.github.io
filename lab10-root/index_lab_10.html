@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reconstruir lo que pasó en un ordenador después de borrar las pruebas — Carlos Eduardo Noboa Guerrero</title>
+<meta name="description" content="Caso práctico de análisis forense en Linux: simulación de un incidente, adquisición de memoria RAM y disco con integridad verificada, y recuperación de ficheros borrados, navegación, instalaciones y una puerta trasera con persistencia.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#12181D;
+    --paper:#E7E8E2;
+    --paper-2:#DBDCD4;
+    --panel:#F3F3EF;
+    --surface-dark:#12181D;
+    --surface-dark-2:#1B232B;
+    --accent-amber:#B9800E;
+    --accent-teal:#1E7F72;
+    --accent-red:#9C3B2E;
+    --muted:#5B6570;
+    --rule:#c7c9c0;
+    --display: 'Barlow Semi Condensed', sans-serif;
+    --mono: 'IBM Plex Mono', monospace;
+    --body: 'Inter', sans-serif;
+    --maxw: 960px;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--body);
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;}
+  ::selection{background:var(--accent-amber);color:#fff;}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 28px;}
+
+  /* top bar */
+  .topbar{
+    position:sticky;top:0;z-index:50;
+    background:var(--surface-dark);border-bottom:2px solid var(--ink);
+  }
+  .topbar .wrap{display:flex;align-items:center;justify-content:space-between;padding:14px 28px;}
+  .topbar a.back{
+    font-family:var(--mono);font-size:.76rem;letter-spacing:.04em;
+    color:#EDEEEA;text-decoration:none;display:inline-flex;align-items:center;gap:8px;
+    border:1.5px solid #3A444C;border-radius:999px;padding:6px 14px;
+    transition:border-color .15s ease, color .15s ease, background .15s ease;
+  }
+  .topbar a.back:hover{border-color:var(--accent-amber);color:var(--accent-amber);background:rgba(185,128,14,.1);}
+  .topbar .label{font-family:var(--mono);font-size:.72rem;color:#8A9299;letter-spacing:.06em;}
+
+  /* hero */
+  header.cover{background:var(--surface-dark);color:#EDEEEA;border-bottom:2px solid var(--ink);position:relative;overflow:hidden;}
+  header.cover::before{
+    content:"";position:absolute;inset:0;
+    background-image:repeating-linear-gradient(180deg,rgba(255,255,255,.035) 0px,rgba(255,255,255,.035) 1px,transparent 1px,transparent 26px);
+    pointer-events:none;
+  }
+  .cover-inner{padding:56px 0 48px;position:relative;}
+  .case-id{font-family:var(--mono);font-size:.76rem;color:var(--accent-amber);letter-spacing:.1em;margin:0 0 18px;}
+  h1.name{
+    font-family:var(--display);font-weight:800;font-size:clamp(2rem,5.4vw,3.1rem);
+    line-height:1.04;margin:0 0 20px;letter-spacing:.01em;
+  }
+  p.lede{font-size:1.12rem;color:#C9CDC7;max-width:700px;margin:0 0 28px;}
+  .stat-row{display:flex;flex-wrap:wrap;gap:28px;}
+  .stat{font-family:var(--mono);}
+  .stat .n{font-family:var(--display);font-weight:800;font-size:1.8rem;color:#fff;display:block;line-height:1;}
+  .stat .l{font-size:.72rem;color:#9BA3AB;text-transform:uppercase;letter-spacing:.06em;}
+
+  /* generic sections */
+  section{padding:56px 0;border-bottom:1px solid var(--rule);}
+  .eyebrow{font-family:var(--mono);font-size:.74rem;letter-spacing:.09em;text-transform:uppercase;margin:0 0 10px;}
+  h2.section-title{
+    font-family:var(--display);font-weight:700;text-transform:uppercase;
+    font-size:clamp(1.4rem,3vw,1.9rem);margin:0 0 20px;letter-spacing:.01em;
+  }
+  .prose{max-width:720px;font-size:1.03rem;color:#242B31;}
+  .prose p{margin:0 0 16px;}
+  .prose p:last-child{margin-bottom:0;}
+
+  figure{margin:26px 0 0;}
+  figure img{width:100%;display:block;border-radius:3px;border:1px solid var(--ink);background:#fff;}
+  figcaption{
+    font-family:var(--mono);font-size:.78rem;color:var(--muted);
+    margin-top:10px;line-height:1.5;
+  }
+
+  /* step blocks */
+  .step{border-left:4px solid var(--rule);padding-left:26px;}
+  .step.c-teal{border-left-color:var(--accent-teal);}
+  .step.c-amber{border-left-color:var(--accent-amber);}
+  .step.c-red{border-left-color:var(--accent-red);}
+  .step .eyebrow.c-teal{color:var(--accent-teal);}
+  .step .eyebrow.c-amber{color:var(--accent-amber);}
+  .step .eyebrow.c-red{color:var(--accent-red);}
+
+  .callout{
+    background:var(--panel);border:1px solid var(--rule);border-radius:3px;
+    padding:18px 20px;margin-top:22px;max-width:720px;
+  }
+  .callout .ctitle{
+    font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--muted);margin:0 0 8px;
+  }
+  .callout p{margin:0;font-size:.98rem;}
+  .callout.biz{border-left:3px solid var(--accent-teal);}
+  .callout.risk{border-left:3px solid var(--accent-red);}
+
+  /* platform panel */
+  .platform-panel{
+    background:var(--surface-dark);color:#EDEEEA;border-radius:4px;padding:30px 30px 26px;
+  }
+  .platform-panel p{color:#C9CDC7;}
+
+  /* data tables */
+  .table-wrap{margin-top:20px;overflow-x:auto;max-width:100%;}
+  table.data-table{
+    border-collapse:collapse;width:100%;min-width:560px;font-size:.9rem;background:var(--panel);
+  }
+  table.data-table caption{
+    font-family:var(--mono);font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--muted);text-align:left;margin-bottom:8px;caption-side:top;
+  }
+  table.data-table th{
+    font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;
+    background:var(--surface-dark);color:#EDEEEA;text-align:left;padding:10px 12px;
+  }
+  table.data-table td{padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top;}
+  table.data-table tr:last-child td{border-bottom:none;}
+  table.data-table tr.total td{font-weight:700;border-top:2px solid var(--ink);background:var(--paper-2);}
+  .tag{
+    display:inline-block;font-family:var(--mono);font-size:.68rem;letter-spacing:.03em;text-transform:uppercase;
+    padding:2px 8px;border-radius:999px;border:1.5px solid currentColor;
+  }
+  .tag.muy-alta{color:var(--accent-red);}
+  .tag.alta{color:var(--accent-amber);}
+  .tag.media{color:var(--accent-teal);}
+  .tag.bajo{color:var(--muted);}
+  .tag.medio{color:var(--accent-amber);}
+  .tag.ok{color:var(--accent-teal);}
+  .tag.mal{color:var(--accent-red);}
+  pre.cmd{background:var(--surface-dark);color:#DCE3DE;font-family:var(--mono);font-size:.8rem;line-height:1.55;padding:16px 18px;border-radius:3px;overflow-x:auto;margin:20px 0 0;max-width:100%;}
+  pre.cmd .c{color:#7E8A93;}
+  td code,.prose code{font-family:var(--mono);font-size:.86em;background:var(--paper-2);padding:1px 5px;border-radius:2px;}
+  td.hash{font-family:var(--mono);font-size:.74rem;word-break:break-all;}
+
+  /* closing */
+  .closing{background:var(--paper-2);}
+  .score-line{
+    font-family:var(--mono);font-size:.86rem;color:var(--muted);
+    margin-top:22px;padding-top:18px;border-top:1px dashed var(--rule);
+  }
+
+  .cta-row{margin-top:34px;display:flex;flex-wrap:wrap;align-items:center;gap:18px;}
+  .cta-primary{
+    display:inline-flex;align-items:center;gap:10px;
+    background:var(--ink);color:#fff;text-decoration:none;
+    font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.02em;
+    font-size:1rem;padding:14px 26px;border-radius:3px;border:1.5px solid var(--ink);
+    transition:background .15s ease, color .15s ease;
+  }
+  .cta-primary:hover{background:transparent;color:var(--ink);}
+
+  footer{background:var(--surface-dark);color:#8A9299;padding:30px 0;}
+  footer p{font-family:var(--mono);font-size:.74rem;margin:0;line-height:1.6;}
+
+  @media (max-width:640px){
+    .step{padding-left:18px;}
+    .stat-row{gap:20px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <a class="back" href="https://cenoboa0.github.io/cenoboaCV.github.io/index.html">&larr; Volver al inicio</a>
+    <span class="label">CASO PRÁCTICO — ANÁLISIS FORENSE LINUX</span>
+  </div>
+</div>
+
+<header class="cover">
+  <div class="wrap cover-inner">
+    <p class="case-id">CASO 10 — DFIR / RESPUESTA A INCIDENTES</p>
+    <h1 class="name">Reconstruir, minuto a minuto, lo que hizo un usuario en un ordenador después de que intentara borrar sus huellas</h1>
+    <p class="lede">Laboratorio completo de análisis forense sobre Linux. Se simuló un incidente en una máquina víctima (ficheros con credenciales borrados, navegación por webs de descarga ilegal, instalación de Tor y Chrome y una puerta trasera con persistencia), se adquirieron la memoria RAM y el disco sin alterarlos y se reconstruyó toda la cronología a partir de las evidencias.</p>
+    <div class="stat-row">
+      <div class="stat"><span class="n">4 GB + 20 GB</span><span class="l">RAM y disco adquiridos</span></div>
+      <div class="stat"><span class="n">100%</span><span class="l">Ficheros borrados recuperados</span></div>
+      <div class="stat"><span class="n">SHA-256</span><span class="l">Integridad verificada de principio a fin</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <section id="entorno">
+    <div class="wrap">
+      <p class="eyebrow" style="color:var(--accent-amber);">El laboratorio</p>
+      <h2 class="section-title">Dos máquinas virtuales: una víctima y un investigador</h2>
+      <div class="platform-panel">
+        <p style="margin:0 0 14px;">Todo el trabajo se hizo en un MacBook Pro con procesador Apple M3 Max usando UTM (QEMU). La <strong>víctima</strong> es un Debian 13 ARM64 con escritorio Xfce, 4 GB de RAM y 20 GB de disco; sobre ella se simuló la actividad de un usuario malintencionado. La <strong>estación de análisis</strong> es un Kali Linux con un disco independiente de 60 GB reservado solo para las evidencias.</p>
+        <p style="margin:0;">La metodología sigue las fases de la guía NIST SP 800-86 (recolección, examen, análisis e informe), el orden de volatilidad del RFC 3227 &mdash;primero la memoria, después el disco&mdash; y la norma UNE 71506 para el análisis forense de evidencias electrónicas.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption>Herramientas utilizadas</caption>
+          <thead><tr><th>Fase</th><th>Herramientas</th></tr></thead>
+          <tbody>
+            <tr><td>Adquisición de memoria</td><td>LiME (Linux Memory Extractor) por red con netcat</td></tr>
+            <tr><td>Adquisición de disco</td><td>dc3dd con hash SHA-256 integrado, bloqueo de escritura con <code>blockdev --setro</code></td></tr>
+            <tr><td>Análisis de disco</td><td>The Sleuth Kit (mmls, fsstat, fls, istat, blkls, blkcalc, blkcat), Autopsy 2.24, sqlite3</td></tr>
+            <tr><td>Análisis de memoria</td><td>Volatility 3, strings y grep; imagen de referencia de NIST CFReDS</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="incidente">
+    <div class="wrap">
+      <div class="step c-red">
+        <p class="eyebrow c-red">El incidente simulado</p>
+        <h2 class="section-title">Lo que hizo el «sospechoso» en 50 minutos</h2>
+        <div class="prose">
+          <p>Para tener algo que investigar, primero hubo que cometer el incidente de forma controlada, anotando la hora exacta de cada acción en una bitácora fuera de la máquina. Todos los datos sensibles (contraseñas, DNI, accesos VPN) son <strong>ficticios</strong> y se crearon solo para el ejercicio.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <caption>Acciones realizadas en la víctima (5 de diciembre, hora CET)</caption>
+            <thead><tr><th>Hora</th><th>Acción</th><th>Técnica</th></tr></thead>
+            <tbody>
+              <tr><td>15:53</td><td>Crear ficheros con contraseñas, datos personales y credenciales VPN</td><td>Datos sensibles</td></tr>
+              <tr><td>15:55 &ndash; 16:03</td><td>Borrarlos con <code>rm</code> y enviando el último a la Papelera y vaciándola</td><td>Eliminación de pruebas</td></tr>
+              <tr><td>16:10 &ndash; 16:15</td><td>Navegar por webs de descarga de películas (torrent, utorrent, tokyvideo)</td><td>Uso indebido</td></tr>
+              <tr><td>16:15 &ndash; 16:39</td><td>Descargar e instalar Google Chrome y Tor Browser</td><td>Software no autorizado</td></tr>
+              <tr><td>16:43 &ndash; 16:45</td><td>Crear el usuario <code>soporte_tecnico</code> con sudo y una tarea cron que «llama a casa» cada 5 minutos</td><td>MITRE T1136.001 y T1053.003</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure>
+          <img src="lab10-assets/01-ficheros-sensibles.jpg" alt="Terminal de la víctima creando passwords.txt, usuarios.csv y acceso_vpn.txt en la carpeta confidencial a las 15:53">
+          <figcaption>Creación de los tres ficheros con información sensible (ficticia) a las 15:53:08.</figcaption>
+        </figure>
+        <figure>
+          <img src="lab10-assets/02-puerta-trasera-cron.jpg" alt="Terminal de la víctima creando el usuario soporte_tecnico en el grupo sudo y una tarea cron que ejecuta curl cada cinco minutos">
+          <figcaption>Puerta trasera: usuario <code>soporte_tecnico</code> con privilegios de administrador y persistencia con cron (16:43 &ndash; 16:45).</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="adquisicion">
+    <div class="wrap">
+      <div class="step c-amber">
+        <p class="eyebrow c-amber">Recoger las pruebas sin tocarlas</p>
+        <h2 class="section-title">Primero la memoria, después el disco, y una huella digital de cada copia</h2>
+        <div class="prose">
+          <p>La memoria RAM desaparece al apagar el equipo, así que se copió primero, con la máquina encendida, enviándola por red directamente al investigador para no escribir nada en el disco de la víctima. Después se apagó la víctima y se hizo una copia bit a bit de su disco desde Kali, con el disco original bloqueado en solo lectura.</p>
+          <p>De cada copia se calculó su hash SHA-256: una huella digital que cambia por completo si se altera un solo bit. Al final del análisis se volvieron a calcular y coincidieron, lo que demuestra que las pruebas no se modificaron.</p>
+        </div>
+<pre class="cmd"><span class="c"># Víctima: LiME queda esperando y envía la RAM por TCP</span>
+sudo modprobe lime path=tcp:4444 format=lime
+<span class="c"># Kali: recibe el volcado y calcula su hash</span>
+nc &lt;IP_victima&gt; 4444 &gt; victima_memoria.lime
+<span class="c"># Kali: disco original en solo lectura y copia forense</span>
+sudo blockdev --setro /dev/vdc
+sudo dc3dd if=/dev/vdc of=victima_disco.dd hash=sha256 log=dc3dd_victima.log</pre>
+        <figure>
+          <img src="lab10-assets/03-disco-solo-lectura.jpg" alt="Terminal de Kali mostrando el disco de la víctima como /dev/vdc y su bloqueo en solo lectura con blockdev">
+          <figcaption>El disco de la víctima aparece en Kali como <code>/dev/vdc</code> y se bloquea en solo lectura (<code>getro</code> = 1) antes de copiarlo. dc3dd copió los 20 GB en 57 segundos sin sectores erróneos.</figcaption>
+        </figure>
+        <div class="table-wrap">
+          <table class="data-table">
+            <caption>Evidencias adquiridas</caption>
+            <thead><tr><th>Evidencia</th><th>Tamaño</th><th>SHA-256</th><th>Verificación</th></tr></thead>
+            <tbody>
+              <tr><td>victima_memoria.lime</td><td>4,0 GB</td><td class="hash">9e8ab25b84ca4a2fa541201d9a6b54f1d165564863b3ccab9045f1b3417551b8</td><td><span class="tag ok">OK</span></td></tr>
+              <tr><td>victima_disco.dd</td><td>20 GB</td><td class="hash">fd21406aaffb2ee32c12c8e8d460deaa3732c463c1ed73e4b988ff972f71e1d6</td><td><span class="tag ok">OK</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="borrados">
+    <div class="wrap">
+      <div class="step c-teal">
+        <p class="eyebrow c-teal">Análisis del disco</p>
+        <h2 class="section-title">Borrar un fichero no lo hace desaparecer</h2>
+        <div class="prose">
+          <p>La carpeta <code>confidencial</code> seguía existiendo, vacía, y sus marcas de tiempo contaban la historia: creada a las 15:53:08, abierta a las 15:55:15 (el borrado con <code>rm</code>) y modificada por última vez a las 16:02:41 (el envío a la Papelera).</p>
+          <p>El sistema de ficheros ext4 borra la «ficha» de cada fichero, pero no su contenido: los datos siguen en el disco, en bloques marcados como libres, hasta que algo los sobrescribe. Extrayendo esos 12 GB de espacio libre y buscando en ellos, aparecieron íntegros los tres ficheros borrados.</p>
+        </div>
+        <figure>
+          <img src="lab10-assets/04-directorio-confidencial.jpg" alt="Salida de fls e istat mostrando el inodo 917544 del directorio confidencial con sus marcas de tiempo">
+          <figcaption>El directorio <code>confidencial</code> (inodo 917544): existe, está vacío y sus tiempos coinciden con la creación y los borrados.</figcaption>
+        </figure>
+<pre class="cmd"><span class="c"># Extraer el espacio no asignado de la partición ext4 y buscar el contenido borrado</span>
+blkls -o 2015232 victima_disco.dd &gt; no_asignado.bin
+LC_ALL=C strings -a -t d no_asignado.bin | grep -E "P@ssw0rd2026|Toor#Secreto|12345678Z|vpn\.empresa"
+<span class="c"># Traducir la posición al bloque real del disco y comprobar que está libre</span>
+blkcalc -o 2015232 -u 2503905 victima_disco.dd      <span class="c"># → 3787938</span>
+blkstat -o 2015232 victima_disco.dd 3787938         <span class="c"># → Not Allocated</span></pre>
+        <figure>
+          <img src="lab10-assets/05-recuperacion-no-asignado.jpg" alt="Resultado de strings y grep sobre el espacio no asignado mostrando las contraseñas, el registro con DNI y las credenciales VPN borradas">
+          <figcaption>Contenido de <code>passwords.txt</code>, <code>usuarios.csv</code> y <code>acceso_vpn.txt</code> recuperado del espacio libre del disco.</figcaption>
+        </figure>
+        <figure>
+          <img src="lab10-assets/06-bloques-no-asignados.jpg" alt="Salida de blkcalc, blkcat y blkstat confirmando que los bloques 3787938 a 3787940 están sin asignar y contienen los ficheros borrados">
+          <figcaption>Los bloques 3787938, 3787939 y 3787940 están marcados como libres (<em>Not Allocated</em>), pero conservan el contenido de los ficheros.</figcaption>
+        </figure>
+        <figure>
+          <img src="lab10-assets/09-autopsy-fragmento.jpg" alt="Autopsy mostrando el fragmento no asignado 3787938 con el contenido de passwords.txt tras buscar el DNI 12345678Z">
+          <figcaption>El mismo hallazgo en Autopsy: la búsqueda del DNI ficticio <code>12345678Z</code> lleva al fragmento no asignado 3787938.</figcaption>
+        </figure>
+        <div class="callout risk">
+          <p class="ctitle">Por qué importa</p>
+          <p>Pulsar «eliminar» o vaciar la Papelera no destruye la información. Un equipo que se recicla, se vende o se devuelve sin un borrado seguro puede seguir entregando contraseñas y datos personales a quien sepa buscarlos.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="artefactos">
+    <div class="wrap">
+      <div class="step c-amber">
+        <p class="eyebrow c-amber">El rastro que deja el sistema</p>
+        <h2 class="section-title">Historiales, registros de instalación y el journal cuentan el resto</h2>
+        <div class="prose">
+          <p>Con la imagen montada en solo lectura se examinaron los artefactos que el propio sistema guarda sin que el usuario lo note: el historial de Firefox, el de Chrome, el registro de paquetes instalados, los ficheros de usuarios y grupos, el crontab y el journal de systemd.</p>
+        </div>
+        <figure>
+          <img src="lab10-assets/07-historial-firefox.jpg" alt="Historial de Firefox ESR extraído con sqlite3 mostrando búsquedas de descarga de películas, visitas a tokyvideo y la descarga del paquete de Chrome">
+          <figcaption>Historial de Firefox: búsqueda de películas gratis por torrent, visitas a webs de descarga y descarga de Chrome a las 16:15:23 (primero la versión amd64, equivocada para un ARM64).</figcaption>
+        </figure>
+        <figure>
+          <img src="lab10-assets/08-artefactos-sistema.jpg" alt="Registros de apt, passwd, group, crontab y journal mostrando la instalación de Chrome, el usuario soporte_tecnico y la tarea cron">
+          <figcaption>Instalación de Chrome 158 (16:19:51), alta de <code>soporte_tecnico</code> en el grupo sudo (16:43:58), cambio de su contraseña (16:44:12) y crontab con el beacon (16:45:11).</figcaption>
+        </figure>
+        <div class="table-wrap">
+          <table class="data-table">
+            <caption>Cronología reconstruida a partir de las evidencias</caption>
+            <thead><tr><th>Hora</th><th>Hecho</th><th>Dónde se encontró</th></tr></thead>
+            <tbody>
+              <tr><td>15:53:08</td><td>Creación de los ficheros sensibles</td><td>Inodo del directorio, .bash_history</td></tr>
+              <tr><td>15:55 &ndash; 16:03</td><td>Borrado con rm y vaciado de la Papelera</td><td>Tiempos del directorio, espacio no asignado</td></tr>
+              <tr><td>16:10 &ndash; 16:15</td><td>Webs de descarga de películas</td><td>places.sqlite de Firefox, cookies y caché</td></tr>
+              <tr><td>16:19:46</td><td>Instalación de Google Chrome</td><td>apt/history.log, dpkg.log, historial de Chrome</td></tr>
+              <tr><td>16:30 &ndash; 16:32</td><td>Descarga y extracción de Tor Browser</td><td>~/Downloads y ~/tor-browser (Tor no guarda historial)</td></tr>
+              <tr><td>16:43:58</td><td>Usuario puerta trasera con sudo</td><td>/etc/passwd, /etc/group, /etc/shadow, journal</td></tr>
+              <tr><td>16:45:11</td><td>Persistencia con cron cada 5 minutos</td><td>crontab de carlos, ejecuciones en el journal</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="memoria">
+    <div class="wrap">
+      <div class="step c-red">
+        <p class="eyebrow c-red">Análisis de la memoria</p>
+        <h2 class="section-title">La RAM guarda lo que nunca llega al disco</h2>
+        <div class="prose">
+          <p>En la memoria aparecieron 39 copias del contenido de los ficheros borrados, más de 3.800 referencias a Tor y rastros de la puerta trasera y del beacon. Es decir, aunque el usuario hubiera usado un borrado seguro en el disco, la memoria lo habría delatado.</p>
+          <p>Hubo una limitación real: Volatility 3, la herramienta de referencia para analizar memoria, no interpreta volcados de procesadores ARM64 como el de este laboratorio. Por eso la memoria de la víctima se analizó buscando cadenas, y Volatility se demostró sobre una imagen de Windows XP de NIST CFReDS, donde identificó procesos, líneas de comando y regiones de memoria sospechosas.</p>
+        </div>
+        <div class="callout biz">
+          <p class="ctitle">Lo que se aprende</p>
+          <p>Ante un incidente, apagar el equipo «para que no siga pasando nada» destruye la evidencia más valiosa. Capturar la memoria primero y trabajar siempre sobre copias verificadas es lo que permite responder con certeza qué pasó, cuándo y quién lo hizo.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing" id="resumen">
+    <div class="wrap">
+      <p class="eyebrow" style="color:var(--accent-red);">En resumen</p>
+      <h2 class="section-title">Cada acción del incidente quedó demostrada, con su hora exacta</h2>
+      <div class="prose">
+        <p>A partir de una copia de la memoria y otra del disco, ambas verificadas con SHA-256, se reconstruyó todo lo que hizo el usuario: los ficheros sensibles que creó y borró, las webs que visitó, el software que instaló y la puerta trasera que dejó preparada. El laboratorio también obligó a resolver problemas reales de la arquitectura ARM64 y de herramientas antiguas como Autopsy 2.24, que forman parte del trabajo diario de un analista forense.</p>
+      </div>
+      <p class="score-line">2 evidencias adquiridas &middot; 3 ficheros borrados recuperados íntegros &middot; 7 hechos reconstruidos con hora exacta &middot; integridad SHA-256 verificada</p>
+      <div class="cta-row">
+        <a class="cta-primary" href="https://cenoboa0.github.io/cenoboaCV.github.io/index.html">&larr; Volver al inicio</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Elaborado por Carlos E. Noboa Guerrero &mdash; Máster en Ciberseguridad, VIU. Asignatura: Respuesta a Incidentes y Análisis Forense. Todos los datos sensibles mostrados son ficticios.</p>
+  </div>
+</footer>
+
+</body>
+</html>
